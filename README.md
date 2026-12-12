@@ -28,7 +28,9 @@ npm run preview                  # 已建置的 Worker：http://127.0.0.1:5188
 
 正式站是 https://urai.dnplus.dev（Worker 自訂網域）。舊網址 `agent-mbti.dnplus.workers.dev` 的頁面由 `proxy.ts` 301 轉到新網域；`/api` 與 `/collector` 不轉，讓執行中的 Agent 照舊送出。D1 `agent-mbti` 已綁在 `wrangler.jsonc`，Turnstile secret 已設在 Worker 上，正式 site key 由 `npm run deploy` 以 `--var` 帶入，所以本機一直用測試金鑰。
 
-每次更新只需 `npm run deploy`；有新 migration 時先跑 `npm run db:migrate:remote`。部署到別的帳號或網域時，要換掉 `wrangler.jsonc` 的 `database_id`、deploy 指令裡的 site key，並重設 `TURNSTILE_SECRET_KEY`。
+小屋的[測試站](https://agent-house-sites-api-staging.dnplus.workers.dev/play/urai)連到獨立的 `agent-mbti-staging` Worker 和同名 D1，只供測試資料使用。測試站使用 Turnstile 測試金鑰，保留請求頻率限制。第一次設定或有新 migration 時跑 `npm run db:migrate:staging`。執行 `npm run build:staging` 後，確認建置出的 Wrangler 設定指向 `agent-mbti-staging` 且沒有自訂網域，再執行 `npx wrangler deploy --secrets-file .dev.vars.example`。
+
+正式站每次更新只需 `npm run deploy`；有新 migration 時先跑 `npm run db:migrate:remote`。部署到別的帳號或網域時，要換掉 `wrangler.jsonc` 的 `database_id`、deploy 指令裡的 site key，並重設 `TURNSTILE_SECRET_KEY`。
 
 ## 濫用防護
 

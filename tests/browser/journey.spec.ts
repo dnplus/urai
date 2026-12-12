@@ -8,6 +8,22 @@ import {PROTOCOL_VERSION} from '../../lib/contract.ts';
 test('an anonymous visitor starts from the cover; there is no sign-in or account surface',async({browser})=>{
  const context=await browser.newContext({baseURL:base,locale:'zh-TW'}),page=await context.newPage();await ready(page);await expect(page.getByRole('button',{name:'開始觀察',exact:true})).toBeVisible();await expect(page.getByRole('link',{name:'使用 ChatGPT 登入開始',exact:true})).toHaveCount(0);expect(await page.content()).not.toMatch(/signin-with-chatgpt|ChatGPT 登入/);expect((await context.request.get('/api/account')).status()).toBe(404);expect(await(await context.request.get('/api/remembered')).json()).toEqual({found:false});await page.screenshot({path:evidenceDir+'/public-start.png'});await context.close();
 });
+test('the cover keeps the card and start action in view below the cafe toolbar', async ({page}) => {
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await ready(page);
+  for (const [width,height] of [[360,589],[375,616],[390,793],[768,973],[1024,717],[1366,717],[1440,849]]) {
+    await page.setViewportSize({width,height});
+    const card = page.getByTestId('holo-card');
+    const action = page.getByRole('button',{name:'開始觀察',exact:true});
+    await expect(card).toBeInViewport({ratio:1});
+    await expect(action).toBeInViewport({ratio:1});
+    const a = (await action.boundingBox())!;
+    const c = (await card.boundingBox())!;
+    expect(a.y >= c.y + c.height || a.x + a.width <= c.x).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+});
+
 test('a sixth link from one IP within a minute gets a localized 429 and stays on the form',async({browser})=>{
  const t=translator('en'),context=await browser.newContext({baseURL:base,locale:'en'}),page=await context.newPage();await ready(page);const ip=await asNewClient(page),made:Session[]=[];
  try{
@@ -27,7 +43,9 @@ test('same device returns to last result without retest; another browser without
  const other=await browser.newContext({baseURL:base});expect((await(await other.request.get(base+'/api/remembered')).json()).found).toBe(false);await other.close();await remove(newTab);expect((await(await context.request.get('/api/remembered')).json()).found).toBe(false);await newTab.close();
 });
 test('mobile pointer drag, keyboard rotation and reduced-motion retain complete card',async({browser})=>{
- for(const reduced of [false,true]){const context=await browser.newContext({baseURL:base,locale:'zh-TW',viewport:{width:390,height:844},isMobile:true,hasTouch:true,reducedMotion:reduced?'reduce':'no-preference'}),page=await context.newPage();await ready(page);const s=await create(page,'Mobile Fixture');await submit(page,context.request,s);const card=page.getByTestId('holo-card');await card.evaluate(el=>el.scrollIntoView({block:'center'}));const box=(await card.boundingBox())!,cdp=await context.newCDPSession(page),before=await card.getAttribute('style');await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:box.x+box.width*.4,y:box.y+box.height*.6}]});await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:box.x+box.width*.8,y:box.y+box.height*.3}]});await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});if(reduced)expect(await card.evaluate(el=>getComputedStyle(el).transform)).toBe('none');else{await expect.poll(()=>card.getAttribute('style')).not.toBe(before);const second=await card.getAttribute('style');await card.press('ArrowRight');await expect.poll(()=>card.getAttribute('style')).not.toBe(second);}await page.getByRole('button',{name:'一般',exact:true}).click();await expect(page.locator('.card-front')).toHaveAttribute('data-art','/art/mbti/codex/intj-regular.webp');expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);await page.screenshot({path:evidenceDir+'/'+(reduced?'reduced-motion':'touch-drag')+'.png',fullPage:true});await remove(page);await context.close();}
+ for(const reduced of [false,true]){const context=await browser.newContext({baseURL:base,locale:'zh-TW',viewport:{width:390,height:844},isMobile:true,hasTouch:true,reducedMotion:reduced?'reduce':'no-preference'}),page=await context.newPage();await ready(page);const s=await create(page,'Mobile Fixture');await submit(page,context.request,s);const area=await page.locator('.final-card-area').boundingBox();
+ expect(Math.abs(area!.x + area!.width / 2 - 195)).toBeLessThan(1);
+ const card=page.getByTestId('holo-card');await card.evaluate(el=>el.scrollIntoView({block:'center'}));const box=(await card.boundingBox())!,cdp=await context.newCDPSession(page),before=await card.getAttribute('style');await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:box.x+box.width*.4,y:box.y+box.height*.6}]});await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:box.x+box.width*.8,y:box.y+box.height*.3}]});await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});if(reduced)expect(await card.evaluate(el=>getComputedStyle(el).transform)).toBe('none');else{await expect.poll(()=>card.getAttribute('style')).not.toBe(before);const second=await card.getAttribute('style');await card.press('ArrowRight');await expect.poll(()=>card.getAttribute('style')).not.toBe(second);}await page.getByRole('button',{name:'一般',exact:true}).click();await expect(page.locator('.card-front')).toHaveAttribute('data-art','/art/mbti/codex/intj-regular.webp');expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);await page.screenshot({path:evidenceDir+'/'+(reduced?'reduced-motion':'touch-drag')+'.png',fullPage:true});await remove(page);await context.close();}
 });
 test('a stored self-type is contrasted on the reveal card and never changes the measured type',async({page,request})=>{
  await ready(page);const s=await create(page,'阿星');await expect(page.getByRole('button',{name:'複製專屬指令',exact:true})).toBeVisible();

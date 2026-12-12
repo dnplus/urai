@@ -11,7 +11,8 @@ import {CreatorLinks} from "./creator-links.tsx";
 import {RARITY_LEAD, rarityLabel} from "../lib/rarity.ts";
 import {CardShuffle} from "./card-shuffle.tsx";
 import { usePersonaSession } from "./use-persona-session.ts";
-import { collectorInstructions } from "../lib/collector-instructions.ts";
+import { useCafe } from "./use-cafe.ts";
+import { collectorConfirmation, collectorInstructions } from "../lib/collector-instructions.ts";
 import {CollectorScopeOptions} from "./collector-scope-options.tsx";
 import {createCollectorScope,collectorScopeSchema,defaultScopeOptions,scopeOptionsSchema,SESSION_TTL_MS,type CollectorScope} from "../lib/collector-scope.ts";
 import { makeLevelFixture, demoReport } from "../lib/fixture.ts";
@@ -87,6 +88,7 @@ function TeamShare({invite,sessionId,onShare,onWithdraw}:{invite:TeamInvite;sess
 export function PersonaApp({turnstileSiteKey}:{turnstileSiteKey:string}) {
     const { t, locale, ready: localeReady } = useLocale();
     const flow = usePersonaSession();
+    const {cafe, sent, linked, post} = useCafe();
     const team = useTeamInvite();
     const compare = useCompare();
     const [stage, setStage] = useState<Stage>("cover");
@@ -124,6 +126,23 @@ export function PersonaApp({turnstileSiteKey}:{turnstileSiteKey:string}) {
     const effectiveScope=active?(collectionScope??createCollectorScope(active.expiresAt-SESSION_TTL_MS,timeZone)):null;
     const instructions = active ? collectorInstructions(active, origin, resumeMode, locale,effectiveScope!) : "";
     const agentState = describeProgress(flow.agentProgress, flow.clock, locale);
+    const delivered = active && sent === active.id;
+    async function previewCafe() {
+        if (!cafe?.card || card.kind !== "observed" || !card.assessment.type || nicknameOnly || sending) return;
+        setNotice("");
+        setSending(true);
+        try {
+            const link = await publicLink.ensure({family, style, nicknameOnly: false, locale});
+            if (!link) return setNotice("暫時無法處理，請稍後再試。");
+            const response = await fetch("/api/cards/" + link.id + "/cafe", {
+                method: "PUT", redirect: "error", headers: {Authorization: "Bearer " + link.revokeToken}
+            });
+            if (!response.ok) return setNotice(response.status === 404 ? "請先更新公開卡片，讓合作風格可見。" : "請重新預覽名片。");
+            const {grant} = await response.json() as {grant: string};
+            post({type: "urai:card", id: link.id, style: card.assessment.type, grant});
+        } catch { setNotice("暫時無法處理，請稍後再試。"); }
+        finally { setSending(false); }
+    }
     useEffect(() => {
         if (!flow.ready || initialized.current)
             return;
@@ -345,10 +364,14 @@ export function PersonaApp({turnstileSiteKey}:{turnstileSiteKey:string}) {
       {stage === "instructions" && active && <section className="instructions-screen screen">
         <CardShuffle/>
         <h1 tabIndex={-1}>{demo ? <>{t("先選好，")}<br />{t("這次觀察的範圍。")}</> : <>{t("把這段指令，")}<br />{t("交給你的 Agent。")}</>}</h1>
-        {demo ? <p className="lead">{t("使用虛構資料，走過同一個收件流程。")}</p> : <ol className="handoff-steps">{["複製專屬指令","貼到 Claude Code、Codex 等 Agent","它問你時，回覆「同意」"].map((step,i)=><li key={step}><b aria-hidden="true">{i+1}</b>{t(step)}</li>)}</ol>}
+        {demo ? <p className="lead">{t("使用虛構資料，走過同一個收件流程。")}</p> : cafe?.dispatch && active.writeToken ? <p className="lead" role="status">{t(delivered ? "已送到住民收件匣。請在住民詢問時確認範圍。" : "選一位能讀取本機紀錄的住民。收到指令後，它會先問你是否同意。")}</p> : <ol className="handoff-steps">{["複製專屬指令","貼到 Claude Code、Codex 等 Agent","它問你時，回覆「同意」"].map((step,i)=><li key={step}><b aria-hidden="true">{i+1}</b>{t(step)}</li>)}</ol>}
         {active.writeToken ? <>
-          <button className="primary" disabled={!demo&&!scopeOptionsSchema.safeParse(scopeOptions).success} onClick={demo ? () => go("fixture") : copy}>{demo ? t("查看示範範圍") : copied ? t("再複製一次") : t("複製專屬指令")}{demo ? <ArrowRight size={20}/> : <Copy size={19}/>}</button>
-          {!demo && !resumeMode && <CollectorScopeOptions value={scopeOptions} onChange={changeScope} timeZone={timeZone}/>}
+          {!demo && cafe?.dispatch && !delivered && effectiveScope && <button className="primary" disabled={!scopeOptionsSchema.safeParse(scopeOptions).success} onClick={() => post({
+            type: "urai:prompt", preview: collectorConfirmation(effectiveScope, locale),
+            delivery: {sessionId: active.id, prompt: instructions, expiresAt: active.expiresAt}
+          })}>{t("交給小屋住民")}<ArrowRight size={19}/></button>}
+          <button className={!demo && cafe?.dispatch ? "quiet-button" : "primary"} disabled={!demo&&!scopeOptionsSchema.safeParse(scopeOptions).success} onClick={demo ? () => go("fixture") : copy}>{demo ? t("查看示範範圍") : copied ? t("再複製一次") : t("複製專屬指令")}{demo ? <ArrowRight size={20}/> : <Copy size={19}/>}</button>
+          {!demo && !delivered && !resumeMode && <CollectorScopeOptions value={scopeOptions} onChange={changeScope} timeZone={timeZone}/>}
           {!demo && <details className="instruction-disclosure" open={manual} onToggle={e => setManual(e.currentTarget.open)}><summary>{t("查看／手動複製指令")}</summary><textarea className="instruction-box" aria-label={t("貼給 Agent 的指令")} value={instructions} readOnly onFocus={e => e.currentTarget.select()}/></details>}
         </> : <button className="primary" disabled={flow.busy} onClick={renew}>{t("重新取得指令")}<Copy size={19}/></button>}
         {!demo && waitingPanel}
@@ -368,6 +391,10 @@ export function PersonaApp({turnstileSiteKey}:{turnstileSiteKey:string}) {
         <div className="final-card-area"><div className="reveal-art"><HoloCard report={card} style={style} family={family} nicknameOnly={nicknameOnly} reveal/></div><div className="style-switch" aria-label={t("卡片畫風")}><button aria-pressed={style==="regular"} onClick={()=>setStyle("regular")}>{t("一般")}</button><button aria-pressed={style==="chibi"} onClick={()=>setStyle("chibi")}>{t("Q 版")}</button></div></div>
         <div className="final-copy">{card.kind==="fixture"&&<p className="eyebrow">{t("示範資料 · 非個人評估")}</p>}<h1 tabIndex={-1}>{card.nickname}</h1><p className="final-subtitle">{t(personaFor(card.assessment.type).name)}</p>{selfContrast(card,t)&&<p className="self-contrast">{selfContrast(card,t)}</p>}<div className="brief-reading">{card.brief.map(line=><p key={line}>{t(line)}</p>)}</div><p className="next-step"><b>{t("下一步")}</b><span>{t(nextStepFor(card.usageLevel))}</span></p>{compare.target?.assessment&&!nicknameOnly&&<CompareView t={t} mine={{label:t("你"),assessment:card.assessment}} theirs={{label:compare.target.nickname,assessment:compare.target.assessment}}>{card.kind==="observed"&&<button className="secondary-action" disabled={publicLink.linking} onClick={shareCompare}>{t("分享比較結果")}</button>}</CompareView>}{team.invite&&card.kind==="observed"&&active&&<TeamShare invite={team.invite} sessionId={active.id} onShare={member=>team.share(active.id,active.readToken,member)} onWithdraw={team.withdraw}/>}
         <div className="final-actions"><button className="primary" onClick={exportPng} disabled={exporting||!!card.assessment.type&&!artFor(family,card.assessment.type,style)}>{exporting?t("製作圖片中…"):t("下載我的角色卡")}<Download size={20}/></button><CardShare card={card} style={style} family={family} nicknameOnly={nicknameOnly} home={origin+"/"} link={publicLink.link} linking={publicLink.linking} onCreateLink={()=>publicLink.create({family,style,nicknameOnly,locale})} onRevokeLink={publicLink.revoke}/></div>
+        {cafe?.card && card.kind === "observed" && card.assessment.type && !nicknameOnly && <div className="cafe-preview">
+          <button className="quiet-button" disabled={publicLink.linking || sending} onClick={previewCafe}>{t(publicLink.link ? "預覽小屋名片" : "建立公開卡片並預覽小屋名片")}</button>
+          <p className="small-note" role="status">{t(publicLink.link && linked === publicLink.link.id ? "已掛上小屋名片。" : "公開卡片包含暱稱和觀察結果。確認後才會掛到名片。")}</p>
+        </div>}
         {result.report&&<div className="inline-report"><ReportSummary report={result.report}/></div>}
         <details className="card-options"><summary>{t("卡片選項")}</summary><div><label htmlFor="card-family">{t("卡面主題")}</label><select id="card-family" value={family} onChange={e=>setFamily(e.target.value as Family)}>{families.map(f=><option key={f.id} value={f.id}>{f.label}</option>)}</select><label className="check-field"><input type="checkbox" checked={nicknameOnly} onChange={e=>setNicknameOnly(e.target.checked)}/>{t("只顯示暱稱，隱藏分型")}</label><p>{t("此選項也會隱藏等級與短句。")}</p></div></details>
         <div className="result-management"><button className="quiet-button" onClick={startNew}>{t("開始新的觀察")}</button><button className="quiet-button" disabled={flow.busy} onClick={()=>erase()}>{t("清除這次結果")}</button></div>{flow.rememberError&&<p className="small-note">{t("此裝置暫時無法記住結果，請先下載卡片。")}</p>}</div>

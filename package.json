@@ -10,6 +10,8 @@
     "build": "node scripts/build-og-assets.mjs && vinext build",
     "preview": "wrangler dev --port 5188 --ip 127.0.0.1 --local-upstream 127.0.0.1:5188 --persist-to .wrangler/state",
     "deploy": "npm run build && wrangler deploy --var TURNSTILE_SITE_KEY:0x4AAAAAAFTsLRxtt_I7FWHz",
+    "build:staging": "CLOUDFLARE_ENV=staging npm run build",
+    "db:migrate:staging": "wrangler d1 migrations apply DB --remote --env staging --config wrangler.jsonc",
     "db:migrate:local": "wrangler d1 migrations apply DB --local --config wrangler.jsonc --persist-to .wrangler/state",
     "db:migrate:remote": "wrangler d1 migrations apply DB --remote --config wrangler.jsonc",
     "db:generate": "drizzle-kit generate",
