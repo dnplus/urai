@@ -7,6 +7,6 @@ export const SITE_HOST = 'urai.dnplus.dev';
 // collect.py refuses to follow redirects.
 export function siteRedirect(requestUrl: string): string | null {
   const url = new URL(requestUrl);
-  if (!url.hostname.endsWith('.workers.dev') || /^\/(api|collector|_next)\//.test(url.pathname)) return null;
+  if (url.hostname !== 'agent-mbti.dnplus.workers.dev' || /^\/(api|collector|_next)\//.test(url.pathname)) return null;
   return 'https://' + SITE_HOST + url.pathname + url.search;
 }

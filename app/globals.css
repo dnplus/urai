@@ -441,3 +441,38 @@ html[lang="en"] .art-grid .card-copy h2,html[lang="ko"] .art-grid .card-copy h2{
 
 /* Keep the compare block from touching the download button below it. */
 .final-copy .compare-view{margin-bottom:18px}
+
+.cover-screen .primary{position:relative}
+.cover-tagline{color:#675b78;font-size:clamp(14px,1.2vw,17px)}
+.cover-promises li{padding:0;border:0;background:none;box-shadow:none;color:#635771}
+@media(min-width:880px){
+  .cover-screen{display:grid;width:min(1060px,91vw);grid-template-columns:1.12fr 1fr;grid-template-rows:1fr repeat(5,auto) 1fr;column-gap:5%;justify-items:start;text-align:left}
+  .cover-screen h1{grid-area:2 / 1;font-size:clamp(42px,4.1vw,62px);line-height:1.25;text-wrap:balance}
+  .cover-tagline{grid-area:3 / 1;margin-top:22px;text-wrap:balance}
+  .cover-art{grid-area:1 / 2 / -1;margin:0;width:100%}
+  .cover-art:before{inset-inline:0}
+  .cover-art .orbit{inset-inline:-5%}
+  .cover-art .holo-card{width:clamp(230px,min(27vw,41dvh),352px)}
+  .cover-screen .primary{grid-area:4 / 1;margin-top:34px;min-width:280px;box-shadow:0 9px 24px #86914225}
+  .cover-promises{grid-area:5 / 1;display:grid;justify-items:start;gap:7px;margin-top:26px}
+  .cover-screen .remembered-actions{grid-area:6 / 1}
+}
+@media(max-width:879px){
+  .journey-cover{padding-top:8px}
+  .cover-screen h1{font-size:clamp(30px,min(9vw,5.1dvh),42px)}
+  .cover-tagline{margin-top:12px;line-height:1.65}
+  .cover-art{margin:16px 0 22px;width:min(100%,440px)}
+  .cover-art .holo-card{width:clamp(155px,min(57vw,28dvh),265px)}
+  .cover-art .card-stage{padding:6px 0 10px}
+  .cover-promises{max-width:410px;gap:6px 14px;margin-top:18px}
+  .cover-promises li{gap:5px;font-size:12px}
+  .cover-promises li:first-child{flex-basis:100%;justify-content:center}
+}
+@media(max-width:879px) and (max-height:680px){
+  .app-root[data-stage="cover"] .journey-header{min-height:46px}
+  .cover-art{margin:12px 0 16px}
+  .cover-screen .teaser-family{font-size:23px}
+  .cover-screen .teaser-caption{letter-spacing:.08em}
+  .identity-screen .identity-art{height:124px}
+  .identity-screen h1{font-size:28px;margin-bottom:14px}
+}

@@ -8,6 +8,22 @@ import {PROTOCOL_VERSION} from '../../lib/contract.ts';
 test('an anonymous visitor starts from the cover; there is no sign-in or account surface',async({browser})=>{
  const context=await browser.newContext({baseURL:base,locale:'zh-TW'}),page=await context.newPage();await ready(page);await expect(page.getByRole('button',{name:'開始觀察',exact:true})).toBeVisible();await expect(page.getByRole('link',{name:'使用 ChatGPT 登入開始',exact:true})).toHaveCount(0);expect(await page.content()).not.toMatch(/signin-with-chatgpt|ChatGPT 登入/);expect((await context.request.get('/api/account')).status()).toBe(404);expect(await(await context.request.get('/api/remembered')).json()).toEqual({found:false});await page.screenshot({path:evidenceDir+'/public-start.png'});await context.close();
 });
+test('the cover keeps the card and start action in view below the cafe toolbar', async ({page}) => {
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await ready(page);
+  for (const [width,height] of [[360,589],[375,616],[390,793],[768,973],[1024,717],[1366,717],[1440,849]]) {
+    await page.setViewportSize({width,height});
+    const card = page.getByTestId('holo-card');
+    const action = page.getByRole('button',{name:'開始觀察',exact:true});
+    await expect(card).toBeInViewport({ratio:1});
+    await expect(action).toBeInViewport({ratio:1});
+    const a = (await action.boundingBox())!;
+    const c = (await card.boundingBox())!;
+    expect(a.y >= c.y + c.height || a.x + a.width <= c.x).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+});
+
 test('a sixth link from one IP within a minute gets a localized 429 and stays on the form',async({browser})=>{
  const t=translator('en'),context=await browser.newContext({baseURL:base,locale:'en'}),page=await context.newPage();await ready(page);const ip=await asNewClient(page),made:Session[]=[];
  try{

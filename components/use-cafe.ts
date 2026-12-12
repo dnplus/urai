@@ -6,6 +6,7 @@ export function cafeOrigin(site: string, referrer: string) {
   if (!referrer) return null;
   const origin = new URL(referrer).origin;
   if (site === "https://urai.dnplus.dev" && origin === "https://pacafe.dnplus.dev") return origin;
+  if (site === "https://agent-mbti-staging.dnplus.workers.dev" && origin === "https://agent-house-sites-api-staging.dnplus.workers.dev") return origin;
   if (site === "http://127.0.0.1:5188" && /^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(origin)) return origin;
   return null;
 }
