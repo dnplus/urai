@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {Miniflare} from 'miniflare';
 import {handleSession, TTL_MS} from '../lib/session-service.ts';
 import {handleRemembered} from '../lib/remembered-service.ts';
-import {createPublicCard, revokePublicCard, loadPublicCard, CARD_TTL_MS} from '../lib/public-card-service.ts';
+import {cafeGrant, createPublicCard, revokePublicCard, loadPublicCard, CARD_TTL_MS} from '../lib/public-card-service.ts';
 import {postText, agentSharePrompt} from '../lib/share-kit.ts';
 import {toReport, toCardObservation} from '../lib/assessment.ts';
 import {makeLevelFixture} from '../lib/fixture.ts';
@@ -58,6 +58,28 @@ test('a live session turns its result into a public card the server draws from t
   assert.equal((await create({sessionId: fixture.id, readToken: fixture.readToken, ...look})).status, 422);
   const foreign = await createPublicCard(db, request('/api/remembered/card', 'POST', {sessionId: s.id, readToken: s.readToken, ...look}, {origin: 'https://evil.example'}), now);
   assert.equal(foreign.status, 403);
+});
+
+test('a visible result grants one cafe binding, without giving the cafe the revoke token', async () => {
+  const s = await observed();
+  const source = {sessionId: s.id, readToken: s.readToken, ...look};
+  const card = await (await create(source)).json() as Created;
+  const apply = (method: string, token: string, at = now) => cafeGrant(db, request('/api/cards/' + card.id + '/cafe', method, undefined, {authorization: 'Bearer ' + token}), card.id, at);
+  const issue = async () => (await (await apply('PUT', card.revokeToken)).json() as {grant: string}).grant;
+  assert.equal((await apply('PUT', s.readToken)).status, 404);
+  assert.equal((await apply('POST', card.revokeToken)).status, 404);
+  const grant = await issue();
+  assert.match(grant, /^[0-9a-f]{64}$/);
+  assert.equal('cafeGrant' in (await loadPublicCard(db, card.id, now))!, false);
+  assert.deepEqual(await (await apply('POST', grant)).json(), {id: card.id});
+  assert.equal((await apply('POST', grant)).status, 404);
+  assert.equal((await apply('POST', await issue(), now + 300_000)).status, 404);
+  const stale = await issue();
+  const hidden = await (await create({...source, nicknameOnly: true})).json() as Created;
+  assert.equal((await apply('POST', stale)).status, 404);
+  assert.equal((await apply('PUT', hidden.revokeToken)).status, 404);
+  await revoke(hidden.id, hidden.revokeToken);
+  assert.equal((await apply('PUT', hidden.revokeToken)).status, 404);
 });
 
 test('creating again keeps the address, refreshes the look and replaces the revoke token', async () => {
