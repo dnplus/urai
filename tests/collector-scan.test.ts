@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { COLLECTOR_SCRIPT_SHA256 } from "../lib/collector-script-hash.ts";
 import { submissionSchema } from "../lib/contract.ts";
+import { toReport } from "../lib/assessment.ts";
 import copy from "../lib/collector-copy.json" with { type: "json" };
 
 const script = "public/collector/collect.py";
@@ -350,6 +351,135 @@ function codexLog(path: string, marker: string) {
     "",
   ].join("\n"));
 }
+
+async function drawFixture(count: number) {
+  const home = mkdtempSync(join(tmpdir(), "collector-draw-"));
+  const root = join(home, ".claude/projects/demo");
+  mkdirSync(root, { recursive: true });
+  for (let i = 0; i < count; i++) {
+    const path = join(root, "s" + i + ".jsonl");
+    claudeLog(path, "Session " + i);
+    utimesSync(path, insideStamp, insideStamp);
+  }
+  const digest = join(home, "digest.json"), summary = join(home, "summary.json");
+  const scan = await run(["scan", ...scanWindow, "--sources", "claude-code", "--tokscale", "off", "--out", digest], home, "");
+  assert.equal(scan.status, 0, scan.stderr);
+  const readDigest = () => JSON.parse(readFileSync(digest, "utf8"));
+  const { observedPeriod, coverage, metrics, systemEvidence, candidates } = readDigest();
+  const tasks = candidates.map((c: { date: string; client: string }, i: number) => ({
+    id: "T" + String(i + 1).padStart(3, "0"), source: c.client, context: "build", date: c.date,
+    axes: { EI: "E", SN: "S", TF: i < 7 ? "T" : i < 14 ? "F" : "unclear", JP: "P" },
+  }));
+  writeFileSync(summary, JSON.stringify({ ...tokenSummary(), observedPeriod, coverage, metrics, systemEvidence, tasks }));
+  const readSummary = () => submissionSchema.parse(JSON.parse(readFileSync(summary, "utf8")));
+  const paths = ["--summary", summary, "--digest", digest];
+  const draw = (...answer: string[]) => run(["draw", ...paths, ...(answer.length ? ["--answer", ...answer] : [])], home, "");
+  return { home, root, paths, digest, summary, readDigest, readSummary, draw };
+}
+
+test("a 7:7 tie draws beyond 24, skips unclear sessions and only submits the deciding TF pick once", async t => {
+  const f = await drawFixture(28);
+  t.after(() => rmSync(f.home, { recursive: true, force: true }));
+  const endpoint = await listen([201, 200]);
+  t.after(() => { endpoint.server.close(); });
+  const submit = () => run(["submit", "--origin", "http://127.0.0.1:" + endpoint.port, "--session", session, ...f.paths], f.home);
+  const before = toReport(f.readSummary());
+  assert.equal(before.assessment.pattern, "ES?P");
+  const blocked = await submit();
+  assert.match(blocked.stdout, /draw=R25 axes=TF/);
+  assert.equal(endpoint.requests.length, 0);
+  const pending = f.readDigest().redraw.pending;
+  assert.equal(pending.ref, "R25");
+  assert.equal((await f.draw()).stdout, blocked.stdout);
+  assert.deepEqual(f.readDigest().redraw.pending, pending);
+  assert.notEqual((await f.draw("R25", "build", "EI=E", "TF=F")).status, 0);
+  assert.notEqual((await f.draw("R25", "build", "TF=I")).status, 0);
+  assert.match((await f.draw("R25", "build", "TF=unclear")).stdout, /draw=R26 axes=TF/);
+  assert.notEqual((await f.draw("R25", "build", "TF=F")).status, 0);
+  assert.match((await f.draw("R26", "build", "TF=F")).stdout, /draw=ready/);
+  const after = toReport(f.readSummary());
+  assert.equal(after.assessment.pattern, "ESFP");
+  assert.equal(after.assessment.axes[2].strength, "lean");
+  assert.deepEqual(after.usageLevel, before.usageLevel);
+  assert.equal(after.coverage.sampledSessions, 26);
+  assert.equal(after.tasks.length, 25);
+  assert.deepEqual(after.tasks.at(-1)?.axes, { EI: "unclear", SN: "unclear", TF: "F", JP: "unclear" });
+  assert.equal(statSync(f.digest).mode & 0o777, 0o600);
+  assert.equal(statSync(f.summary).mode & 0o777, 0o600);
+  assert.match((await submit()).stdout, /http 201/);
+  assert.match((await submit()).stdout, /http 200/);
+  assert.equal(endpoint.requests.length, 2);
+  assert.deepEqual(endpoint.requests[0], endpoint.requests[1]);
+  assert.doesNotMatch(endpoint.requests[0].body, /Session |turns|redraw|pending|\.jsonl/);
+  assert.equal(toReport(submissionSchema.parse(JSON.parse(endpoint.requests[0].body))).assessment.pattern, "ESFP");
+});
+
+test("each undecided axis stops separately, with no forced pick when the last session is unclear", async t => {
+  const f = await drawFixture(26);
+  t.after(() => rmSync(f.home, { recursive: true, force: true }));
+  const data = f.readSummary();
+  data.tasks.forEach((task, i) => {
+    task.axes.EI = i < 12 ? "I" : "E";
+    task.axes.SN = i < 2 ? "S" : "unclear";
+  });
+  writeFileSync(f.summary, JSON.stringify(data));
+  assert.match((await f.draw()).stdout, /draw=R25 axes=EI,SN,TF/);
+  assert.match((await f.draw("R25", "research", "EI=I", "SN=unclear", "TF=unclear")).stdout, /draw=R26 axes=SN,TF/);
+  assert.match((await f.draw("R26", "planning", "SN=N", "TF=unclear")).stdout, /draw=ready/);
+  assert.equal(toReport(f.readSummary()).assessment.pattern, "IS?P");
+  assert.equal(f.readSummary().tasks.length, 26);
+  assert.match((await f.draw()).stdout, /draw=ready/);
+});
+
+test("a decided sample needs no new session and a 7:7 tie with no remaining data stays unknown", async t => {
+  for (const count of [14, 28]) {
+    const f = await drawFixture(count);
+    t.after(() => rmSync(f.home, { recursive: true, force: true }));
+    const data = f.readSummary();
+    if (count === 28) data.tasks[14].axes.TF = "T";
+    writeFileSync(f.summary, JSON.stringify(data));
+    const before = f.readDigest();
+    assert.match((await f.draw()).stdout, /draw=ready/);
+    assert.deepEqual(f.readDigest(), before);
+    assert.deepEqual(f.readSummary(), data);
+    assert.equal(toReport(f.readSummary()).assessment.pattern, count === 14 ? "ES?P" : "ESTP");
+  }
+});
+
+test("redraw resumes the granted window, skips repeated openings and keeps private data out of the summary", async t => {
+  const f = await drawFixture(26);
+  t.after(() => rmSync(f.home, { recursive: true, force: true }));
+  const before = f.readDigest();
+  const data = f.readSummary();
+  writeFileSync(f.summary, JSON.stringify({ ...data, consent: { ...data.consent, localAnalysisApproved: false } }));
+  assert.match((await f.draw()).stderr, /local_analysis_not_approved/);
+  writeFileSync(f.summary, JSON.stringify(data));
+  const paused = await run(["draw", ...f.paths], f.home, "", { COLLECTOR_FAKE_ELAPSED: "100" });
+  assert.match(paused.stdout, /draw=continue/);
+  assert.deepEqual(f.readDigest(), before);
+  const rank = (name: string) => createHash("sha256").update("agent-mbti-sample-v1\0.claude/projects/demo/" + name).digest("hex");
+  const [duplicate, last] = readdirSync(f.root).sort((a, b) => rank(a).localeCompare(rank(b))).slice(24);
+  const first = before.candidates[0].turns[0].text;
+  claudeLog(join(f.root, duplicate), first.slice(0, -4));
+  const path = join(f.root, last);
+  writeFileSync(path, readFileSync(path, "utf8").replaceAll("2026-10-03", "2026-10-08"));
+  for (const name of [duplicate, last]) utimesSync(join(f.root, name), insideStamp, insideStamp);
+  const unknown = join(f.home, ".codex/sessions");
+  mkdirSync(unknown, { recursive: true });
+  codexLog(join(unknown, "other.jsonl"), "Out of scope");
+  utimesSync(join(unknown, "other.jsonl"), insideStamp, insideStamp);
+  assert.match((await f.draw()).stdout, /draw=R25 axes=TF/);
+  assert.equal(f.readDigest().redraw.pending.date, "2026-10-08");
+  assert.doesNotMatch(readFileSync(f.digest, "utf8"), /Out of scope|\.jsonl|\.claude\//);
+  assert.match((await f.draw("R25", "build", "TF=T")).stdout, /draw=ready/);
+  const result = f.readSummary();
+  assert.equal(toReport(result).assessment.pattern, "ESTP");
+  assert.equal(result.observedPeriod.to, "2026-10-08");
+  assert.equal(result.coverage.sampledSessions, 26);
+  assert.deepEqual(result.coverage.sources, ["claude-code"]);
+  assert.deepEqual(result.systemEvidence, data.systemEvidence);
+  assert.doesNotMatch(readFileSync(f.summary, "utf8"), /\.jsonl|redraw|Out of scope|Session /);
+});
 
 test("a spent budget stops before the remaining files are read", async () => {
   const home = mkdtempSync(join(tmpdir(), "collector-budget-"));

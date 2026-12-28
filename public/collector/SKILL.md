@@ -92,7 +92,7 @@ Keep your reasoning out of the JSON. No notes, no quotes, no extra keys.
 
 ## Let the server score
 
-For each axis the server counts the tasks that picked each side and ignores `unclear`. Fewer than 3 picks, or a tie, leaves the letter `?`. Otherwise the majority wins. The letter is `clear` when the winner times 3 is at least the picks times 2 and the sides differ by at least 2. Any other win is `lean`. Tasks from an `unknown` source do not count, and `coverage.scope` of `insufficient` leaves every axis `?`. These cuts are a heuristic. They are not an accuracy, a reliability coefficient, or a trait strength. Do not tell the user a percentage or a count.
+For each axis the server counts the tasks that picked each side and ignores `unclear`. Fewer than 3 picks or a tie triggers an automatic local draw before submission. Only when the approved sources have no more usable evidence does the axis stay `?`. Otherwise the majority wins. The letter is `clear` when the winner times 3 is at least the picks times 2 and the sides differ by at least 2. Any other win is `lean`. Tasks from an `unknown` source do not count, and `coverage.scope` of `insufficient` leaves every axis `?`. These cuts are a heuristic. They are not an accuracy, a reliability coefficient, or a trait strength. Do not tell the user a percentage or a count.
 
 Omit `assessment`. The summary rejects it. The server derives `type`, `pattern`, `status`, and per-axis `value` and `strength`. Four decided letters, clear or lean, become one of `INTJ`, `INTP`, `ENTJ`, `ENTP`, `INFJ`, `INFP`, `ENFJ`, `ENFP`, `ISTJ`, `ISFJ`, `ESTJ`, `ESFJ`, `ISTP`, `ISFP`, `ESTP`, `ESFP`, with status `complete`. Any `?` yields `type` null, status `incomplete`, and a pattern such as `IN?J`. Do not convert an older type, a usage level, or a title. Card art does not enter the score.
 
@@ -121,6 +121,26 @@ The summary contains no transcript text, code, file paths, task titles, links, s
 
 Validate the JSON against the schema before you submit. The server also refuses counts that collect.py could not have produced, such as more automation sessions than files scanned, or more tasks than sessions read, so copy `systemEvidence` and `coverage` exactly as the digest has them. A future `observedPeriod.to` is rejected. Task ids are unique. Every task has all four axes. Every `usageEvidence` observation points at a task.
 
+## Finish undecided axes automatically
+
+For every fresh scan, run this local step as soon as the initial summary is ready. It uses the same approved sources and window. Do not ask the user for a choice or another confirmation. Do not supply a token.
+
+```
+python3 collect.py draw --summary summary.json --digest digest.json
+```
+
+- `draw=ready` means the summary is ready to submit. Stop drawing.
+- `draw=continue` means the read budget ended before the next eligible session. Repeat the command without an answer.
+- `draw=R25 axes=TF` is an example of a pending session. Read only `redraw.pending` from the local digest. Apply the same rubric to its user turns for exactly the listed axes. Answer with its actual reference, context and one pick per listed axis. A session with no usable signal gets `unclear`. For example, if the session is a build with no evaluation, run
+
+```
+python3 collect.py draw --summary summary.json --digest digest.json --answer R25 build TF=unclear
+```
+
+For multiple requested axes, pass each pick separately, such as `EI=E TF=unclear`. Follow each new draw automatically until `draw=ready`. Repeating the command without an answer returns the current pending session. Never reuse a previous answer for a different reference, discard a vote, or guess a letter.
+
+The script continues in the original order, skips duplicate openings and stops each axis as soon as it has at least three valid votes and a majority. It updates the summary itself. Only useful sessions become supplemental tasks (`T025` through `T036`). They never supply usage evidence. Never upload the digest or its draw state. On an approved renewal, reuse the completed summary without drawing or scanning again.
+
 ## Submit with the write token
 
 The write token is 64 hex characters from the prompt. Pass it as the only line on stdin. Keep it out of argv, shell history, the summary, the idempotency file, logs, and the chat.
@@ -128,6 +148,8 @@ The write token is 64 hex characters from the prompt. Pass it as the only line o
 ```
 python3 collect.py submit --origin ORIGIN --session SESSION --summary summary.json --digest digest.json
 ```
+
+If submit reports `draw_required`, nothing was posted. Finish the pending draw above and then submit again. Keep `--digest` for fresh scans. For an approved renewal with a completed summary, omit `--digest` and submit that summary unchanged.
 
 Submit waits up to 20 seconds for the Tokscale output beside that digest. Pass `--wait-seconds` to change the wait. It writes `inputTokens`, `outputTokens`, `tokenSource`, `modelUsage`, `modelUsageUnit`, and `mostUsedModelFamily` from that output only. It replaces `mostUsedClient` only when that output has client totals. It also adds Tokscale clients from the scan to `coverage.sources`. Numbers already in the summary are ignored. If Tokscale is still running at the deadline, submit stops that process, leaves both token counts null, sets `tokenSource` to `unavailable`, and adds gap `no_tokscale`. The script prints `tokscale_wait_seconds` and `tokens_filled` before the HTTP line.
 
