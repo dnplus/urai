@@ -63,6 +63,9 @@ READ_HALF = 1024 * 1024
 BYTE_CAP = 2 * READ_HALF
 ROW_CAP = 4096
 CANDIDATE_CAP = 24
+AXES = ("EI", "SN", "TF", "JP")
+MINIMUM_PICKS = 3
+SCAN_SECONDS = 20
 TURN_CAP = 600
 TURN_BUDGET = 24
 INJECT_RE = re.compile(r"^\s*(<[A-Za-z][\w\-]*[\s>/]|#\s*AGENTS\.md|# (Browser|Files)\b|\[Request interrupted)")
@@ -876,7 +879,7 @@ def list_files(home, sources, start, stop, gaps, children):
     return files
 
 
-def sample_order(files, home):
+def sample_salt():
     # Rank each file by a hash of its path under home: the order looks random across files,
     # but a repeat scan of the same logs reads the same sessions, and a new log only takes
     # the slots it outranks.
@@ -887,12 +890,16 @@ def sample_order(files, home):
             salt = SAMPLE_SALT + ":" + str(int(raw))
         except ValueError:
             fail("invalid_sample_seed")
+    return salt
 
+
+def sample_order(files, home, salt):
     def rank(item):
         relative = os.path.relpath(item["path"], home)
         if "session" in item:
             relative += "#" + str(item["session"])
-        return hashlib.sha256((salt + "\0" + relative).encode("utf-8", "surrogateescape")).hexdigest(), relative
+        item["rank"] = hashlib.sha256((salt + "\0" + relative).encode("utf-8", "surrogateescape")).hexdigest()
+        return item["rank"]
 
     return sorted(files, key=rank)
 
@@ -920,20 +927,23 @@ def budget_elapsed():
     return elapsed
 
 
-def sample_files(order, start, stop, zone, budget):
+def sample_files(order, start, stop, zone, budget, state, limit):
     elapsed = budget_elapsed()
     samples = []
     days = set()
     gaps = set()
     files_read = 0
     short = False
-    seen = set()
+    seen = set(state["seen"])
     for item in order:
-        if len(samples) >= CANDIDATE_CAP:
+        if item["rank"] <= state["after"]:
+            continue
+        if len(samples) >= limit:
             break
         if elapsed() >= budget:
             short = True
             break
+        state["after"] = item["rank"]
         result = READERS[item["kind"]](item, start, stop, zone)
         if result["opened"]:
             files_read += 1
@@ -942,13 +952,17 @@ def sample_files(order, start, stop, zone, budget):
         days.update(result["days"])
         gaps.update(result["gaps"])
         for sample in result["samples"]:
-            if sample["key"] in seen:
+            key = hashlib.sha256(sample["key"].encode("utf-8", "surrogateescape")).hexdigest()
+            if key in seen:
                 continue
-            seen.add(sample["key"])
+            seen.add(key)
+            state["seen"].append(key)
             samples.append(sample)
-            if len(samples) >= CANDIDATE_CAP:
+            if len(samples) >= limit:
                 break
-    return samples[:CANDIDATE_CAP], files_read, days, gaps, short
+    else:
+        state["after"] = None
+    return samples, files_read, days, gaps, short
 
 
 def asset_key(match):
@@ -1207,7 +1221,7 @@ def launch_tokscale(mode, home, zone, sources, start, stop, out_path):
         return False
     finally:
         os.close(fd)
-    write_digest(pending_path, {"pid": proc.pid, "started": started, "sources": list(sources)})
+    write_json(pending_path, {"pid": proc.pid, "started": started, "sources": list(sources)})
     return True
 
 
@@ -1374,7 +1388,7 @@ def await_tokscale(out_path, wait_seconds):
         remaining = deadline - time.perf_counter()
         if remaining <= 0:
             record["abandoned"] = True
-            write_digest(pending_path, record)
+            write_json(pending_path, record)
             if state == "ours":
                 kill_group(pid)
             waited = time.perf_counter() - started_wait
@@ -1447,8 +1461,9 @@ def build_digest(home, sources, start, stop, zone, window_from, window_to, zone_
     gaps = {"web_history_unavailable", "no_artifact_inspection"}
     children = []
     files = list_files(home, sources, start, stop, gaps, children)
-    order = sample_order(files, home)
-    samples, files_read, days, sample_gaps, short = sample_files(order, start, stop, zone, budget)
+    state = {"sources": sources, "salt": sample_salt(), "seen": [], "after": "", "tasks": []}
+    order = sample_order(files, home, state["salt"])
+    samples, files_read, days, sample_gaps, short = sample_files(order, start, stop, zone, budget, state, CANDIDATE_CAP)
     sessions, listed = scan_system(order, start, stop)
     gaps.update(sample_gaps)
     tokens = tokscale_empty(0)
@@ -1500,21 +1515,13 @@ def build_digest(home, sources, start, stop, zone, window_from, window_to, zone_
         "systemEvidence": system_evidence(sessions, listed, len(children), zone),
         "candidates": candidates_from(samples),
     }
+    if state["after"] is not None:
+        digest["redraw"] = state
     counts = {client: 0 for client in sources}
     for sample in samples:
         if sample["client"] in counts:
             counts[sample["client"]] += 1
     return digest, counts
-
-
-def write_digest(path, digest):
-    temporary = path + ".tmp"
-    with open(temporary, "w", encoding="utf-8") as handle:
-        json.dump(digest, handle, ensure_ascii=False, separators=(",", ":"))
-        handle.write("\n")
-    os.chmod(temporary, 0o600)
-    os.replace(temporary, path)
-    os.chmod(path, 0o600)
 
 
 def command_scan(args):
@@ -1542,7 +1549,7 @@ def command_scan(args):
     digest, counts = build_digest(
         home, sources, start, stop, zone, args.time_from, args.time_to, args.tz, args.budget_seconds,
     )
-    write_digest(args.out, digest)
+    write_json(args.out, digest)
     launched = launch_tokscale(args.tokscale, home, zone, sources, start, stop, args.out)
     elapsed = time.perf_counter() - started
     client_counts = " ".join(f"{client}={counts[client]}" for client in sources)
@@ -1639,16 +1646,145 @@ def require_regular(path, message):
         fail(message)
 
 
-def write_private(path, body):
+def write_json(path, data):
+    body = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\n"
     temporary = path + ".tmp"
-    fd = os.open(temporary, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
-    try:
-        os.write(fd, body)
-    finally:
-        os.close(fd)
+    fd = os.open(temporary, os.O_CREAT | os.O_WRONLY | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    with os.fdopen(fd, "wb") as handle:
+        handle.write(body)
     os.chmod(temporary, 0o600)
     os.replace(temporary, path)
-    os.chmod(path, 0o600)
+    return body
+
+
+def read_json(path, error):
+    require_regular(path, error)
+    try:
+        with open_file(path) as handle:
+            body = handle.read()
+    except OSError:
+        fail(error)
+    payload = load_json(body)
+    if payload is None:
+        fail(error)
+    return payload, body
+
+
+def undecided_axes(tasks):
+    axes = []
+    for axis in AXES:
+        picks = [t["axes"][axis] for t in tasks if t["source"] != "unknown"]
+        left, right = picks.count(axis[0]), picks.count(axis[1])
+        if left + right < MINIMUM_PICKS or left == right:
+            axes.append(axis)
+    return axes
+
+
+def next_draw(digest, state, axes):
+    window = digest["window"]
+    start, stop = parse_time(window["from"]), parse_time(window["to"])
+    zone = ZoneInfo(window["timeZone"])
+    home = os.environ.get("HOME")
+    if not home:
+        fail("missing_home")
+    coverage = digest["coverage"]
+    gaps = set(coverage["gaps"])
+    files = list_files(home, state["sources"], start, stop, gaps, [])
+    order = sample_order(files, home, state["salt"])
+    samples, read, days, new_gaps, _ = sample_files(order, start, stop, zone, SCAN_SECONDS, state, 1)
+    coverage["sampledSessions"] += read
+    gaps.update(new_gaps)
+    if days:
+        if coverage["scope"] != "insufficient":
+            days.update(digest["observedPeriod"].values())
+        digest["observedPeriod"] = {"from": min(days), "to": max(days)}
+    if samples:
+        candidate = candidates_from(samples)[0]
+        candidate["ref"] = f"R{len(state['seen'])}"
+        candidate["axes"] = axes
+        state["pending"] = candidate
+        coverage["scope"] = "partial"
+        gaps.discard("insufficient_records")
+        coverage["sources"] = [c for c in CLIENTS if c in coverage["sources"] or c == candidate["client"]]
+    coverage["gaps"] = [g for g in GAPS if g in gaps]
+
+
+def record_draw(state, answer):
+    pending = state.get("pending")
+    if not pending or len(answer) < 3 or answer[0] != pending["ref"]:
+        fail("invalid_draw_reference")
+    context = answer[1]
+    if context not in ("research", "build", "writing", "planning", "support", "other"):
+        fail("invalid_draw_context")
+    remaining = set(pending["axes"])
+    axes = dict.fromkeys(AXES, "unclear")
+    for entry in answer[2:]:
+        axis, _, value = entry.partition("=")
+        if axis not in remaining or value not in (*axis, "unclear"):
+            fail("invalid_draw_pick")
+        axes[axis] = value
+        remaining.remove(axis)
+    if remaining:
+        fail("missing_draw_picks")
+    if any(value != "unclear" for value in axes.values()):
+        state["tasks"].append({
+            "id": f"T{CANDIDATE_CAP + len(state['tasks']) + 1:03d}",
+            "date": pending["date"], "source": pending["client"], "context": context, "axes": axes,
+        })
+    del state["pending"]
+
+
+def resolve_draw(summary, path, answer=None):
+    digest, _ = read_json(path, "digest_unreadable")
+    state = digest.get("redraw")
+    if state is None:
+        if answer:
+            fail("invalid_draw_reference")
+        return True
+    consent = summary.get("consent")
+    if not isinstance(consent, dict) or consent.get("localAnalysisApproved") is not True:
+        fail("local_analysis_not_approved")
+    tasks = summary.get("tasks")
+    if not isinstance(tasks, list):
+        fail("summary_unreadable")
+    initial = []
+    for task in tasks:
+        if not isinstance(task, dict) or not re.fullmatch(r"T[0-9]{3}", str(task.get("id"))):
+            fail("invalid_draw_task")
+        if int(task["id"][1:]) > CANDIDATE_CAP:
+            break
+        if not isinstance(task.get("axes"), dict) or not task.get("source") or any(
+            task["axes"].get(axis) not in (*axis, "unclear") for axis in AXES
+        ):
+            fail("invalid_draw_task")
+        initial.append(task)
+    if tasks != initial and tasks[len(initial):] != state["tasks"]:
+        fail("invalid_draw_tasks")
+    if answer:
+        record_draw(state, answer)
+    tasks = initial + state["tasks"]
+    axes = undecided_axes(tasks)
+    needs_session = axes and "pending" not in state and state["after"] is not None
+    if needs_session:
+        next_draw(digest, state, axes)
+    if needs_session or answer:
+        write_json(path, digest)
+    if "pending" in state:
+        pending = state["pending"]
+        print(f"draw={pending['ref']} axes={','.join(pending['axes'])}")
+        return False
+    if axes and state["after"] is not None:
+        print("draw=continue")
+        return False
+    summary.update(tasks=tasks, coverage=digest["coverage"], observedPeriod=digest["observedPeriod"])
+    return True
+
+
+def command_draw(args):
+    summary, _ = read_json(args.summary, "summary_unreadable")
+    if resolve_draw(summary, args.digest, args.answer):
+        write_json(args.summary, summary)
+        print("draw=ready")
 
 
 def command_submit(args):
@@ -1657,22 +1793,13 @@ def command_submit(args):
         fail("invalid_session")
     if args.wait_seconds < 0 or args.wait_seconds != args.wait_seconds:
         fail("invalid_wait")
-    if os.path.islink(args.summary):
-        fail("summary_unreadable")
-    try:
-        with open_file(args.summary) as handle:
-            body = handle.read()
-        summary = json.loads(body.decode("utf-8"))
-    except (OSError, UnicodeError, json.JSONDecodeError):
-        fail("summary_unreadable")
+    summary, body = read_json(args.summary, "summary_unreadable")
     if args.digest is not None:
-        if not isinstance(summary, dict):
-            fail("summary_unreadable")
-        require_regular(args.digest, "digest_unreadable")
+        if not resolve_draw(summary, args.digest):
+            fail("draw_required")
         tokens, waited = await_tokscale(args.digest, args.wait_seconds)
         apply_tokens(summary, tokens)
-        body = json.dumps(summary, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\n"
-        write_private(args.summary, body)
+        body = write_json(args.summary, summary)
         print(f"tokscale_wait_seconds={waited:.2f}")
         print(f"tokens_filled={'true' if tokens['source'] == 'tokscale' else 'false'}")
     if len(body) > 24 * 1024:
@@ -1713,9 +1840,14 @@ def parser():
     scan.add_argument("--tz", required=True)
     scan.add_argument("--sources", required=True)
     scan.add_argument("--tokscale", choices=("off", "existing", "install"), required=True)
-    scan.add_argument("--budget-seconds", type=float, default=20)
+    scan.add_argument("--budget-seconds", type=float, default=SCAN_SECONDS)
     scan.add_argument("--out", required=True)
     scan.set_defaults(func=command_scan)
+    draw = commands.add_parser("draw")
+    draw.add_argument("--summary", required=True)
+    draw.add_argument("--digest", required=True)
+    draw.add_argument("--answer", nargs="+")
+    draw.set_defaults(func=command_draw)
     submit = commands.add_parser("submit")
     submit.add_argument("--origin", required=True)
     submit.add_argument("--session", required=True)

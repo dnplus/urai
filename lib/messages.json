@@ -2519,11 +2519,17 @@
     "작업 맥락 보기",
     "See task context"
   ],
-  "每軸只看你的訊息，每個任務選一邊；少於三個任務或打平就保留問號。用量與模型家族不參與分型。": [
-    "每轴只看你的消息，每个任务选一边；少于三个任务或打平就保留问号。用量与模型家族不参与分型。",
-    "各軸はあなたのメッセージだけを見て、タスクごとにどちらかを選びます。3タスク未満か同数なら「?」のまま。使用量とモデル系統は分類に使いません。",
-    "각 축은 당신의 메시지만 보고 작업마다 한쪽을 고릅니다. 작업이 세 개 미만이거나 동률이면 물음표로 남깁니다. 사용량과 모델 계열은 분류에 쓰지 않습니다.",
-    "Each axis reads only your messages and picks one side per task. Fewer than three tasks or a tie stays a question mark. Usage and model family never affect the type."
+  "分型只看你說的話，用量與模型家族不影響結果。": [
+    "分型只看你说的话，用量与模型家族不影响结果。",
+    "判定に使うのはあなたの発言だけです。使用量やモデルの種類は結果に影響しません。",
+    "유형은 내가 한 말만으로 판단해요. 사용량이나 모델 계열은 결과에 영향을 주지 않아요.",
+    "Only your messages count toward your type. Usage and model family have no effect."
+  ],
+  "如果某一軸平手或未滿 3 票，Agent 會在授權範圍內自動補抽其他對話。找不到更多有效線索時，才會顯示「?」。": [
+    "如果某个维度平票或不足 3 票，Agent 会在授权范围内自动补抽其他对话。找不到更多有效线索时，才会显示“?”。",
+    "同数または 3 票未満の軸では、Agent が許可された範囲内で別の会話を自動で抽出します。判断材料がこれ以上見つからない場合にのみ「?」と表示します。",
+    "동률이거나 3표 미만인 축은 Agent가 허용된 범위 안에서 다른 대화를 자동으로 더 뽑아 살펴봐요. 더 이상 유효한 단서를 찾을 수 없을 때만 ‘?’가 표시돼요.",
+    "If an axis is tied or has fewer than 3 votes, your agent automatically samples other conversations within the approved scope. A question mark remains only when there is no more usable evidence."
   ],
   "借用 E/I 推進節奏、S/N 指令焦點、T/F 驗收依據、J/P 工作框架，只看你帶 Agent 時說了什麼。這不是人格診斷，也不是模型的固定性格。": [
     "借用 E/I 推进节奏、S/N 指令焦点、T/F 验收依据、J/P 工作框架，只看你带 Agent 时说了什么。这不是人格诊断，也不是模型的固定性格。",
@@ -2531,11 +2537,11 @@
     "E/I 진행 리듬, S/N 지시의 초점, T/F 검수 기준, J/P 작업 틀을 빌려, Agent를 이끌 때 당신이 한 말만 봅니다. 성격 진단도, 모델의 고정된 성격도 아닙니다.",
     "Borrowing E/I steering rhythm, S/N instruction focus, T/F acceptance basis, and J/P work frame, it reads only what you said while leading your Agent. Not a personality diagnosis, and not a fixed model personality."
   ],
-  "每個任務每軸選一邊，看不出來就跳過。少於三個任務或打平保留問號，差距不大標成傾向。舊結果需要重新分析。": [
-    "每个任务每轴选一边，看不出来就跳过。少于三个任务或打平保留问号，差距不大标成倾向。旧结果需要重新分析。",
-    "タスクごとに各軸でどちらかを選び、判断できなければ飛ばします。3タスク未満か同数なら「?」、差が小さければ「傾向」と表示します。以前の結果は再分析が必要です。",
-    "작업마다 축별로 한쪽을 고르고, 알 수 없으면 건너뜁니다. 작업이 세 개 미만이거나 동률이면 물음표, 차이가 작으면 경향으로 표시합니다. 이전 결과는 다시 분석해야 합니다.",
-    "Each task picks one side per axis, or skips it when unclear. Fewer than three tasks or a tie stays a question mark; a narrow margin shows as leaning. Older results need a new analysis."
+  "差距小時會標成「傾向」。舊卡片不會自動更新，需要開始新的觀察。": [
+    "差距小时会标为“倾向”。旧卡片不会自动更新，需要开始新的观察。",
+    "僅差の場合は「傾向」と表示します。以前のカードは自動で更新されないため、新しい観察を始めてください。",
+    "차이가 작으면 ‘경향’으로 표시해요. 기존 카드는 자동으로 갱신되지 않으니 새 관찰을 시작하세요.",
+    "A narrow win is marked as a lean. Start a new observation to update an older card."
   ],
   "暱稱、日期、來源與缺口、用量彙總、抽象任務與四軸判斷、階段狀態。": [
     "昵称、日期、来源与缺口、用量汇总、抽象任务与四轴判断、阶段状态。",
@@ -3233,11 +3239,11 @@
     "유형은 어떻게 판단하나요?",
     "How is my type decided?"
   ],
-  "你的 Agent 用 collect.py 在本機抽樣最近 60 天的對話，每段對話只看你說了什麼，四軸各選一邊。伺服器統計後，至少 3 票且多數勝出才給字母，差距小時標成傾向。": [
-    "你的 Agent 用 collect.py 在本机抽样最近 60 天的对话，每段对话只看你说了什么，四轴各选一边。服务器统计后，至少 3 票且多数胜出才给字母，差距小时标成倾向。",
-    "あなたの Agent が collect.py でローカルの直近 60 日の会話を抽出し、各会話ではあなたの発言だけを見て 4 つの軸それぞれでどちらかを選びます。サーバーが集計し、3 票以上で多数側が勝ったときだけ文字を付け、差が小さいときは「傾向」とします。",
-    "당신의 Agent가 collect.py로 로컬의 최근 60일 대화를 표본 추출하고, 각 대화에서 당신이 한 말만 보고 네 축마다 한쪽을 골라요. 서버가 집계해 3표 이상이고 다수가 이겼을 때만 글자를 주며, 차이가 작으면 '경향'으로 표시해요.",
-    "Your agent samples the last 60 days of local conversations with collect.py and, judging only what you said, picks a side on each of the four axes per conversation. The server counts the picks: a letter needs at least 3 votes and a majority, and a narrow win is marked as a lean."
+  "你的 Agent 預設從本機最近 60 天的對話取樣，只根據你說的話判斷。每軸至少要有 3 張有效票，由多數決定字母。平手或票數不足時會自動補抽。": [
+    "你的 Agent 默认从本机最近 60 天的对话中取样，只根据你说的话判断。每个维度至少需要 3 张有效票，按多数决定字母。平票或票数不足时会自动补抽。",
+    "既定では、Agent が端末上の直近 60 日間の会話を抽出し、あなたの発言だけを見ます。各軸で有効票が 3 票以上あれば多数決で文字を決め、同数や票不足のときは別の会話を自動で抽出します。",
+    "기본적으로 Agent가 이 기기에서 최근 60일간의 대화를 뽑아 내가 한 말만 살펴봐요. 각 축에서 유효한 표가 3표 이상이면 다수결로 글자를 정하고, 동률이거나 표가 부족하면 자동으로 대화를 더 뽑아요.",
+    "By default, your agent samples the last 60 days of local conversations and looks only at what you said. Each letter needs at least 3 valid votes and a majority. If votes are tied or too few, your agent automatically samples more conversations."
   ],
   "會上傳我的對話嗎？": [
     "会上传我的对话吗？",
@@ -3395,11 +3401,11 @@
     "네 축의 계산 방법",
     "How the axes are scored"
   ],
-  "每段對話每軸選一邊，看不出來就略過。少於 3 票或打平保留問號；勝方佔三分之二以上且差距至少 2 為明確，其餘標成傾向。": [
-    "每段对话每轴选一边，看不出来就略过。少于 3 票或打平保留问号；胜方占三分之二以上且差距至少 2 为明确，其余标成倾向。",
-    "会話ごとに各軸でどちらかを選び、判断できなければ飛ばします。3 票未満か同数なら「?」のまま。勝った側が 3 分の 2 以上で差が 2 以上なら明確、それ以外は傾向です。",
-    "대화마다 각 축에서 한쪽을 고르고, 판단할 수 없으면 건너뛰어요. 3표 미만이거나 동률이면 물음표로 남겨요. 이긴 쪽이 3분의 2 이상이고 차이가 2 이상이면 뚜렷함, 나머지는 경향이에요.",
-    "Each conversation picks a side on each axis or skips it. Fewer than 3 votes or a tie leaves a question mark; a winner with at least two thirds of the votes and a margin of 2 or more is clear, anything else is a lean."
+  "每段對話在每一軸最多算一票，看不出來就跳過。勝方得票至少三分之二且領先至少 2 票，才算「明確」，其餘勝出結果標成「傾向」。": [
+    "每段对话在每个维度最多算一票，无法判断就跳过。胜方得票至少三分之二且领先至少 2 票，才算“明确”，其余胜出结果标为“倾向”。",
+    "各軸では 1 会話につき最大 1 票とし、判断できない場合は飛ばします。得票が 3 分の 2 以上で、かつ 2 票以上の差があれば「明確」、それ以外の勝ち方は「傾向」と表示します。",
+    "한 대화는 각 축에서 최대 한 표로 세고, 판단하기 어려우면 건너뛰어요. 이긴 쪽이 3분의 2 이상을 얻고 최소 2표 앞서면 ‘뚜렷함’, 그 밖의 승리는 ‘경향’으로 표시해요.",
+    "Each conversation gets at most one vote per axis. Unclear signals are skipped. A win is clear with at least two thirds of the votes and a margin of 2 or more. Other wins are marked as a lean."
   ],
   "限制": [
     "限制",

@@ -1,13 +1,14 @@
 import { submissionSchema, typeCodes, type Assessment, type AxisResult, type Submission, type TypeCode } from "./contract.ts";
 import {deriveUsageLevel, type UsageLevel} from "./usage-level.ts";
-import { RUBRIC, axisDefinitions } from "./workstyle.ts";
+import { RUBRIC, axisDefinitions, axisVotes } from "./workstyle.ts";
 
 export function deriveAssessment(data: Submission): Assessment {
-  const tasks = data.coverage.scope === "insufficient" ? [] : data.tasks.filter((t) => t.source !== "unknown");
-  const axes = axisDefinitions.map(({ id, left, right }): AxisResult => {
-    const leftPicks = tasks.filter((t) => t.axes[id] === left).length, rightPicks = tasks.filter((t) => t.axes[id] === right).length;
-    const total = leftPicks + rightPicks, winner = Math.max(leftPicks, rightPicks);
-    if (total < RUBRIC.minimumPicks || leftPicks === rightPicks) return { axis: id, value: "?", strength: null };
+  const tasks = data.coverage.scope === "insufficient" ? [] : data.tasks;
+  const axes = axisDefinitions.map((axis): AxisResult => {
+    const { id, left, right } = axis;
+    const { leftPicks, rightPicks, total, needsMore } = axisVotes(tasks, axis);
+    if (needsMore) return { axis: id, value: "?", strength: null };
+    const winner = Math.max(leftPicks, rightPicks);
     const clear = winner * RUBRIC.clearDenominator >= total * RUBRIC.clearNumerator && Math.abs(leftPicks - rightPicks) >= RUBRIC.minimumMargin;
     return { axis: id, value: leftPicks > rightPicks ? left : right, strength: clear ? "clear" : "lean" };
   });
