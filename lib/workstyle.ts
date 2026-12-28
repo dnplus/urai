@@ -5,6 +5,17 @@ export const axisDefinitions = [
   { id: "TF", name: "驗收依據", left: "T", right: "F", prompt: "下次留意：你驗收時，看的是證據還是感受？" },
   { id: "JP", name: "工作框架", left: "J", right: "P", prompt: "下次留意：這件事你當成固定流程，還是一次性的探索？" },
 ] as const;
+type AxisDefinition = typeof axisDefinitions[number];
+export function axisVotes(tasks: readonly { source: string; axes: Record<AxisDefinition["id"], string> }[], { id, left, right }: AxisDefinition) {
+  let leftPicks = 0, rightPicks = 0;
+  for (const task of tasks) {
+    if (task.source === "unknown") continue;
+    if (task.axes[id] === left) leftPicks++;
+    if (task.axes[id] === right) rightPicks++;
+  }
+  const total = leftPicks + rightPicks;
+  return { leftPicks, rightPicks, total, needsMore: total < RUBRIC.minimumPicks || leftPicks === rightPicks };
+}
 export const letterLabels: Record<string, string> = { E: "邊聊邊想", I: "想好再說", S: "給做法", N: "給方向", T: "看證據", F: "看感受", J: "有章法", P: "隨手試", "?": "還沒定向" };
 export const letterTips: Record<string, string> = {
   E: "你習慣在對話裡把想法聊清楚。試著把聊出來的結論寫進開場，下次省下來回。", I: "你習慣想好再交代。遇到長任務，留一個中途檢查點，讓它有機會提醒你沒想到的地方。",

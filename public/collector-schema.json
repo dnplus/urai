@@ -292,7 +292,7 @@
             "properties": {
               "id": {
                 "type": "string",
-                "pattern": "^T(00[1-9]|01[0-9]|02[0-4])$"
+                "pattern": "^T(00[1-9]|0[12][0-9]|03[0-6])$"
               },
               "date": {
                 "type": "string",
@@ -375,7 +375,7 @@
             ],
             "additionalProperties": false
           },
-          "maxItems": 24
+          "maxItems": 36
         },
         "usageEvidence": {
           "type": "object",

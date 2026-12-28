@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {systemEvidenceSchema,usageEvidenceSchema} from "./usage-level.ts";
 import { funnelSources } from "./funnel.ts";
+import { axisDefinitions, axisVotes, RUBRIC } from "./workstyle.ts";
 
 export const PROTOCOL_VERSION = "3.0" as const;
 export const TURNSTILE_HEADER = "CF-Turnstile-Response";
@@ -26,7 +27,9 @@ export const assessmentSchema = z.object({ type: z.enum(typeCodes).nullable(), p
 const count = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).nullable();
 export const client = z.enum(["codex", "claude-code", "antigravity", "cursor", "chatgpt", "other", "unknown"]);
 const model = z.enum(["openai", "anthropic", "google", "xai", "deepseek", "zai", "other", "unknown"]);
-const taskId = z.string().regex(/^T(00[1-9]|01[0-9]|02[0-4])$/);
+const initialTasks = 24;
+const maxTasks = initialTasks + axisDefinitions.length * RUBRIC.minimumPicks;
+const taskId = z.string().regex(/^T(00[1-9]|0[12][0-9]|03[0-6])$/);
 export const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((s) => !isNaN(Date.parse(s)) && new Date(s).toISOString().slice(0, 10) === s);
 
 export const submissionSchema = z.object({
@@ -40,7 +43,7 @@ export const submissionSchema = z.object({
     modelUsage: z.array(z.object({ family: model, count: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER) }).strict()).max(8),
     modelUsageUnit: z.enum(["reported_tokens", "sessions", "unknown"]), mostUsedModelFamily: model, mostUsedClient: client,
   }).strict(),
-  tasks: z.array(z.object({ id: taskId, date, source: client, context: z.enum(["research", "build", "writing", "planning", "support", "other"]), axes: taskAxesSchema }).strict()).max(24),
+  tasks: z.array(z.object({ id: taskId, date, source: client, context: z.enum(["research", "build", "writing", "planning", "support", "other"]), axes: taskAxesSchema }).strict()).max(maxTasks),
   usageEvidence: usageEvidenceSchema.optional(),
   systemEvidence: systemEvidenceSchema.optional(),
 }).strict().superRefine((data, ctx) => {
@@ -48,6 +51,21 @@ export const submissionSchema = z.object({
   if (data.observedPeriod.from > data.observedPeriod.to) issue("Period is reversed");
   const ids = new Set(data.tasks.map((t) => t.id));
   if (ids.size !== data.tasks.length) issue("Task IDs must be unique");
+  const firstDraw = data.tasks.findIndex(task => Number(task.id.slice(1)) > initialTasks);
+  for (let index = firstDraw; index >= 0 && index < data.tasks.length; index++) {
+    const task = data.tasks[index];
+    const expected = initialTasks + 1 + index - firstDraw;
+    if (Number(task.id.slice(1)) !== expected || task.source === "unknown" || data.coverage.scope === "insufficient") {
+      issue("Invalid supplemental task");
+      break;
+    }
+    const picks = axisDefinitions.filter(axis => task.axes[axis.id] !== "unclear");
+    const previous = data.tasks.slice(0, index);
+    if (!picks.length || picks.some(axis => !axisVotes(previous, axis).needsMore)) {
+      issue("Supplemental picks must address undecided axes only");
+      break;
+    }
+  }
   for (const o of data.usageEvidence?.observations ?? []) {
     if (!ids.has(o.task)) issue("Invalid usage task reference");
   }

@@ -9,6 +9,7 @@ const now=Date.parse("2026-10-10T12:00:00Z");
 const unclear:TaskAxes={EI:"unclear",SN:"unclear",TF:"unclear",JP:"unclear"};
 function withTasks(rows:Partial<TaskAxes>[]):Submission{
   const f=makeFixture();
+  f.coverage.sampledSessions=rows.length;
   f.tasks=rows.map((axes,i)=>({id:"T"+String(i+1).padStart(3,"0"),date:"2026-10-05",source:"codex",context:"build",axes:{...unclear,...axes}}));
   return validateSubmission(f,now);
 }
@@ -39,6 +40,32 @@ test("unclear picks never count toward the total or the margin",()=>{
   assert.deepEqual(deriveAssessment(eiPicks("EE.....")).axes[0],{axis:"EI",value:"?",strength:null});
   assert.deepEqual(deriveAssessment(eiPicks("EEE.....")).axes[0],{axis:"EI",value:"E",strength:"clear"});
   assert.deepEqual(deriveAssessment(eiPicks("EEI.....")).axes[0],{axis:"EI",value:"E",strength:"lean"});
+});
+test("a 7:7 tie takes only the next valid TF vote, even after all 24 original sessions",()=>{
+  const sample=withTasks(Array.from({length:24},(_,i)=>({EI:"E",SN:"S",TF:i<7?"T":i<14?"F":"unclear",JP:"P"})));
+  assert.equal(deriveAssessment(sample).pattern,"ES?P");
+  sample.coverage.sampledSessions=26;
+  const extra={...sample.tasks[0],id:"T025",axes:{...unclear,TF:"F" as const}};
+  sample.tasks.push(extra);
+  const result=toReport(validateSubmission(sample,now));
+  assert.equal(result.assessment.type,"ESFP");
+  assert.deepEqual(result.assessment.axes[2],{axis:"TF",value:"F",strength:"lean"});
+  assert.equal(result.usageLevel.value,null);
+  for(const invalid of [
+    {...extra,id:"T026"}, {...extra,axes:unclear}, {...extra,source:"unknown"},
+    {...extra,axes:{...extra.axes,SN:"N"}}, {...extra,id:"T037"},
+  ])assert.throws(()=>validateSubmission({...sample,coverage:{...sample.coverage,sources:["codex","unknown"]},tasks:[...sample.tasks.slice(0,-1),invalid]},now));
+  assert.throws(()=>validateSubmission({...sample,tasks:[...sample.tasks,{...extra,id:"T026"}]},now));
+  assert.throws(()=>validateSubmission({...sample,usageEvidence:{version:"usage-level-v2",observations:[{task:"T025",signal:"retry_after_error"}]}},now));
+});
+test("supplemental sessions can supply three independent votes per missing axis, never an extra vote after a decision",()=>{
+  const rows:Partial<TaskAxes>[] = Array.from({length:24},()=>({}));
+  for(const picks of [{EI:"E"},{SN:"N"},{TF:"F"},{JP:"J"}] as const)rows.push(picks,picks,picks);
+  const f=withTasks(rows);
+  assert.equal(deriveAssessment(f).type,"ENFJ");
+  assert.equal(f.tasks.at(-1)?.id,"T036");
+  f.tasks[27].axes.EI="I";
+  assert.throws(()=>validateSubmission(f,now));
 });
 test("four decided letters form a type even when some only lean",()=>{
   const f=withTasks([{EI:"E",SN:"S",TF:"T",JP:"P"},{EI:"E",SN:"S",TF:"T",JP:"P"},{EI:"I",SN:"S",TF:"T",JP:"J"}]);
