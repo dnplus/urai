@@ -3,7 +3,7 @@ import {translator,locales,type Locale} from './i18n.ts';
 // Answer-first copy for the public pages, the FAQ schema and llms.txt, kept in one place so they never drift apart.
 export const faq=[
  ['這是人格測驗嗎？','不是。只借用四組字母與 16 個代碼的命名，用本專案自訂的規則描述你帶 Agent 的方式；不是心理測驗，也不推斷人格，與任何人格測驗機構無關。'],
- ['怎麼判斷我的類型？','你的 Agent 用 collect.py 在本機抽樣最近 60 天的對話，每段對話只看你說了什麼，四軸各選一邊。伺服器統計後，至少 3 票且多數勝出才給字母，差距小時標成傾向。'],
+ ['怎麼判斷我的類型？','你的 Agent 預設從本機最近 60 天的對話取樣，只根據你說的話判斷。每軸至少要有 3 張有效票，由多數決定字母。平手或票數不足時會自動補抽。'],
  ['會上傳我的對話嗎？','不會。只上傳暱稱、日期、來源、用量彙總和每段對話的四軸判斷；對話原文、程式碼與檔案路徑都留在你的電腦。'],
  ['卡片稀有度怎麼來？','普通到稀有，看你會不會確認 Agent 的結果、出錯時能不能指出問題讓它改對；史詩看你寫下的技能、規則或腳本有沒有被其他工作再次使用；傳說再看自動化是否穩定運作兩週以上。看不出來就是待鑑定。'],
  ['需要哪些工具？','一個能執行指令的 Agent，例如 Claude Code、Codex 或 Cursor。支援讀取 Claude Code、Codex、Cursor、OpenCode、Hermes 等本機紀錄，並用 Tokscale 彙總 token。'],

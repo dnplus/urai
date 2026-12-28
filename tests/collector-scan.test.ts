@@ -446,6 +446,23 @@ test("a decided sample needs no new session and a 7:7 tie with no remaining data
   }
 });
 
+test("unclear sessions never consume the supplemental task allowance", async t => {
+  const f = await drawFixture(38);
+  t.after(() => rmSync(f.home, { recursive: true, force: true }));
+  let draw = await f.draw();
+  for (let i = 25; i < 38; i++) {
+    assert.equal(draw.stdout.trim(), "draw=R" + i + " axes=TF");
+    draw = await f.draw("R" + i, "other", "TF=unclear");
+  }
+  assert.equal(draw.stdout.trim(), "draw=R38 axes=TF");
+  assert.match((await f.draw("R38", "research", "TF=T")).stdout, /draw=ready/);
+  const result = f.readSummary();
+  assert.equal(result.coverage.sampledSessions, 38);
+  assert.equal(result.tasks.length, 25);
+  assert.equal(result.tasks.at(-1)?.id, "T025");
+  assert.equal(toReport(result).assessment.pattern, "ESTP");
+});
+
 test("redraw resumes the granted window, skips repeated openings and keeps private data out of the summary", async t => {
   const f = await drawFixture(26);
   t.after(() => rmSync(f.home, { recursive: true, force: true }));

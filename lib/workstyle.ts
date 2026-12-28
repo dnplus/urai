@@ -1,4 +1,5 @@
 export const RUBRIC = { id: "agent-workstyle-v2", minimumPicks: 3, minimumMargin: 2, clearNumerator: 2, clearDenominator: 3 } as const;
+export const redrawRule = "如果某一軸平手或未滿 3 票，Agent 會在授權範圍內自動補抽其他對話。找不到更多有效線索時，才會顯示「?」。";
 export const axisDefinitions = [
   { id: "EI", name: "思考方式", left: "E", right: "I", prompt: "下次留意：你是先想清楚再交代，還是邊聊邊把想法理清？" },
   { id: "SN", name: "指令焦點", left: "S", right: "N", prompt: "下次留意：你給的是具體做法，還是目標和方向？" },
